@@ -1,0 +1,18 @@
+[project]
+name = "forest-watch"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+  "torch", "numpy", "rasterio", "shapely", "scipy", "pillow", "requests",
+  "fastapi", "uvicorn[standard]",
+]
+
+[project.optional-dependencies]
+test = ["pytest", "pytest-cov", "httpx"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+
+[tool.coverage.run]
+source = ["forestwatch"]

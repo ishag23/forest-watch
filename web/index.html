@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forest Watch</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Forest Watch</h1>
+    <form id="search" role="search" autocomplete="off">
+      <input id="q" type="search" placeholder="Search a place, or type lat, lon" aria-label="Search a place">
+      <button type="submit">Search</button>
+      <ul id="results" hidden></ul>
+    </form>
+    <button id="locate" type="button" title="Analyse 10 km around where you are">My location</button>
+    <button id="here" type="button" title="Analyse 10 km around the centre of the map">Analyse here</button>
+    <select id="areas" aria-label="Analysed places"></select>
+    <span class="spacer"></span>
+    <span id="live" class="chip live" role="status"><i></i><span id="live-text">Connecting…</span></span>
+    <button id="check" type="button">Check now</button>
+  </header>
+
+  <main>
+    <section id="stage">
+      <div id="map" aria-label="3D map of the watched area"></div>
+      <div id="banner" hidden></div>
+      <div id="close-note" class="panel" role="note" hidden>Close-up photo: its date is unknown. Outlines show the flags for the selected date.</div>
+      <div id="job" class="panel" role="status" hidden>
+        <p id="job-text"></p>
+        <div class="meter"><b id="job-bar"></b></div>
+        <p id="job-time" class="muted small"></p>
+      </div>
+
+      <div id="layers" class="panel">
+        <label><input type="checkbox" id="t-cleared" checked> Cleared patches</label>
+        <label><input type="checkbox" id="t-trees" checked> 3D trees</label>
+        <label><input type="checkbox" id="t-forest"> Forest mask</label>
+        <label><input type="checkbox" id="t-imagery" checked> Image for this date</label>
+        <label><input type="checkbox" id="t-terrain" checked> 3D terrain</label>
+        <label><input type="checkbox" id="t-sharp" checked> Sharp close-up</label>
+        <button id="orbit" type="button" aria-pressed="false">Orbit</button>
+      </div>
+
+      <div id="timeline" class="panel">
+        <button id="play" type="button" aria-label="Play timeline">▶</button>
+        <div class="track">
+          <input type="range" id="slider" min="0" max="0" value="0" aria-label="Observation date">
+          <div id="ticks"></div>
+        </div>
+      </div>
+    </section>
+
+    <aside>
+      <div>
+        <h2>Area of interest</h2>
+        <p id="aoi" class="muted"></p>
+        <p id="when" class="muted"></p>
+        <p id="note" class="note" hidden></p>
+        <p id="trust" class="muted small"></p>
+        <p id="live-note" class="muted small"></p>
+      </div>
+
+      <div class="tile">
+        <span>Forest cover</span><strong id="s-forest">–</strong>
+        <div class="meter good"><b id="m-forest"></b></div>
+      </div>
+      <div class="tile">
+        <span>Cleared since 2021</span><strong id="s-cleared">–</strong>
+        <small id="d-cleared" class="muted"></small>
+      </div>
+      <div class="tile">
+        <span>New patches to verify</span><strong id="s-new">–</strong>
+        <small id="d-new" class="muted"></small>
+      </div>
+
+      <div>
+        <h3>Cleared area over time (km²)</h3>
+        <div id="trend"></div>
+      </div>
+
+      <div>
+        <h3>Before / after</h3>
+        <div class="pair">
+          <button type="button" id="before"><img alt="Baseline image"><span></span></button>
+          <button type="button" id="after" class="on"><img alt="Selected date image"><span></span></button>
+        </div>
+      </div>
+
+      <div>
+        <h3>Alerts</h3>
+        <p class="legend"><span><i class="new"></i>New, unconfirmed</span><span><i class="confirmed"></i>Confirmed</span></p>
+        <ol id="alerts"></ol>
+      </div>
+
+      <div class="exports">
+        <a id="x-geojson" class="button" download>Export GeoJSON</a>
+        <a id="x-csv" class="button" download>Export CSV</a>
+      </div>
+      <p class="muted small">Flags are likely clearings to verify, not proof. Updates follow Sentinel-2 passes, about every 5 days.</p>
+    </aside>
+  </main>
+
+  <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
