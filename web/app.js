@@ -523,6 +523,9 @@ function connect() {
     $("live").classList.remove("ok");
     $("live").classList.add("bad");
     $("live-text").textContent = "Server unreachable, retrying…";
+    // Browsers retry a dropped connection, but give up for good on an error reply, which is
+    // what a proxy sends while the app restarts.
+    if (events.readyState === EventSource.CLOSED) setTimeout(connect, 5000);
   };
 }
 
