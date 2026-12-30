@@ -17,16 +17,30 @@
     </form>
     <button id="locate" type="button" title="Analyse 10 km around where you are">My location</button>
     <button id="here" type="button" title="Analyse 10 km around the centre of the map">Analyse here</button>
+    <button id="draw" type="button" title="Click corners on the map to outline a region">Draw area</button>
+    <label class="button" title="Watch the polygon in a GeoJSON file">Upload area<input type="file" id="upload-area" accept=".geojson,.json" hidden></label>
     <select id="areas" aria-label="Analysed places"></select>
+    <button id="open-dashboard" type="button">All areas</button>
+    <button id="open-settings" type="button" class="owner-only">Alerts<span id="alert-count" class="badge" hidden></span></button>
     <span class="spacer"></span>
     <span id="live" class="chip live" role="status"><i></i><span id="live-text">Connecting…</span></span>
-    <button id="check" type="button">Check now</button>
+    <button id="check" type="button" class="owner-only">Check now</button>
+    <button id="sign-in" type="button" hidden>Owner</button>
   </header>
 
   <main>
     <section id="stage">
       <div id="map" aria-label="3D map of the watched area"></div>
       <div id="banner" hidden></div>
+      <div id="compare" hidden><div id="compare-map"></div></div>
+      <div id="swipe" hidden><span id="swipe-label"></span></div>
+      <div id="draw-bar" class="panel" hidden>
+        <span>Click the map to add corners.</span>
+        <button id="draw-done" type="button">Finish</button>
+        <button id="draw-undo" type="button">Undo</button>
+        <button id="draw-cancel" type="button">Cancel</button>
+      </div>
+      <div id="patch" class="panel" role="dialog" aria-label="Patch details" hidden></div>
       <div id="close-note" class="panel" role="note" hidden>Close-up photo: its date is unknown. Outlines show the flags for the selected date.</div>
       <div id="job" class="panel" role="status" hidden>
         <p id="job-text"></p>
@@ -41,7 +55,16 @@
         <label><input type="checkbox" id="t-imagery" checked> Image for this date</label>
         <label><input type="checkbox" id="t-terrain" checked> 3D terrain</label>
         <label><input type="checkbox" id="t-sharp" checked> Sharp close-up</label>
+        <label><input type="checkbox" id="t-radar" checked> Radar-only flags</label>
         <button id="orbit" type="button" aria-pressed="false">Orbit</button>
+        <button id="t-compare" type="button" aria-pressed="false">Swipe compare</button>
+        <select id="compare-date" aria-label="Date to compare with" hidden></select>
+        <details id="context">
+          <summary>Context layers</summary>
+          <div id="context-list"></div>
+          <p id="context-note" class="muted small"></p>
+          <label class="button small owner-only">Add my GeoJSON<input type="file" id="upload-layer" accept=".geojson,.json" hidden></label>
+        </details>
       </div>
 
       <div id="timeline" class="panel">
@@ -58,6 +81,7 @@
         <h2>Area of interest</h2>
         <p id="aoi" class="muted"></p>
         <p id="when" class="muted"></p>
+        <p id="stale" class="chip" hidden></p>
         <p id="note" class="note" hidden></p>
         <p id="trust" class="muted small"></p>
         <p id="live-note" class="muted small"></p>
@@ -90,20 +114,96 @@
       </div>
 
       <div>
-        <h3>Alerts</h3>
-        <p class="legend"><span><i class="new"></i>New, unconfirmed</span><span><i class="confirmed"></i>Confirmed</span></p>
+        <div class="row"><h3>Alerts</h3>
+          <select id="filter" aria-label="Which patches to list">
+            <option value="all">All</option><option value="open">To review</option>
+            <option value="verified">Verified</option><option value="false_positive">False alarms</option>
+          </select></div>
+        <p class="legend"><span><i class="new"></i>New</span><span><i class="confirmed"></i>Confirmed</span><span><i class="verified"></i>Verified</span><span><i class="false_positive"></i>False</span></p>
         <ol id="alerts"></ol>
       </div>
 
-      <div class="exports">
-        <a id="x-geojson" class="button" download>Export GeoJSON</a>
-        <a id="x-csv" class="button" download>Export CSV</a>
+      <div>
+        <h3>How accurate is this?</h3>
+        <button id="open-accuracy" type="button">Check accuracy</button>
+      </div>
+
+      <div>
+        <h3>Export this date</h3>
+        <div class="exports" id="x-date"></div>
+        <h3>Export full history</h3>
+        <div class="exports" id="x-history"></div>
+        <a id="x-pdf" class="button block" download>PDF brief</a>
       </div>
       <p class="muted small">Flags are likely clearings to verify, not proof. Updates follow Sentinel-2 passes, about every 5 days.</p>
     </aside>
   </main>
 
+  <dialog id="dashboard">
+    <form method="dialog" class="row"><h2>All watched areas</h2><button>Close</button></form>
+    <div id="dashboard-body"></div>
+  </dialog>
+
+  <dialog id="new-area">
+    <form id="new-area-form">
+      <h2>Watch this region</h2>
+      <label>Name <input name="name" type="text" maxlength="80" required></label>
+      <label>Compare against <select name="baseline_year"></select></label>
+      <label class="owner-only">History detail
+        <select name="cadence"><option value="yearly">Yearly (fastest)</option><option value="quarterly">Quarterly</option><option value="monthly">Monthly (slowest)</option></select>
+      </label>
+      <p id="new-area-error" class="note" hidden></p>
+      <div class="row"><button type="button" id="new-area-cancel">Cancel</button><button type="submit">Start watching</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="accuracy">
+    <form method="dialog" class="row"><h2>How accurate is this?</h2><button>Close</button></form>
+    <h3>Your checks</h3>
+    <p id="accuracy-mine"></p>
+    <p class="muted small">The sample is picked at random. Judge each patch from the before and after images, or better on the ground, and mark it Verified or False alarm. Leave the doubtful ones as Needs a visit.</p>
+    <button type="button" id="accuracy-next">Check next patch</button>
+    <h3>Independent map</h3>
+    <p id="accuracy-reference" class="muted">Compares with Hansen Global Forest Change, a separate satellite map of yearly forest loss. It can be wrong too, and misses small or thinned clearings.</p>
+    <button type="button" id="accuracy-compare">Compare</button>
+  </dialog>
+
+  <dialog id="settings">
+    <form method="dialog" class="row"><h2>Alerts and checks</h2><button>Close</button></form>
+    <h3>Recent alerts</h3>
+    <ul id="alert-log"></ul>
+    <form id="settings-form">
+      <h3>This browser</h3>
+      <button type="button" id="notify-me">Turn on browser notifications</button>
+      <p class="muted small">Shown while a Forest Watch tab is open, even in the background. For alerts with every tab closed, set up a channel below and leave the server running.</p>
+      <h3>Send alerts to</h3>
+      <label>Webhook address <input name="webhook_url" type="text" placeholder="https://…"></label>
+      <label>Webhook signing secret <input name="webhook_secret" type="text"></label>
+      <label>Slack incoming webhook <input name="slack_url" type="text" placeholder="https://hooks.slack.com/…"></label>
+      <label>Telegram chat id <input name="telegram_chat_id" type="text"></label>
+      <label>Email to (comma separated) <input name="email_to" type="text"></label>
+      <label>Email <select name="email_mode"><option value="off">Off</option><option value="immediate">As it happens</option><option value="daily">Daily digest</option><option value="weekly">Weekly digest</option></select></label>
+      <label class="check"><input type="checkbox" name="weekly_pdf"> Attach PDF briefs to the weekly digest</label>
+      <p id="available" class="muted small"></p>
+      <p class="small"><a href="/api/feed.rss" target="_blank">RSS feed of alerts</a></p>
+      <h3>Warnings</h3>
+      <label>No new imagery for (days) <input name="stale_days" type="number" min="1" max="365"></label>
+      <label>Failed checks in a row <input name="failure_checks" type="number" min="1" max="100"></label>
+      <label>Address of this app, used in links <input name="base_url" type="text"></label>
+      <h3>Detection</h3>
+      <label class="check"><input type="checkbox" name="radar"> Use Sentinel-1 radar (sees through cloud; slower)</label>
+      <p id="settings-note" class="small" role="status"></p>
+      <div class="row">
+        <select id="test-channel" aria-label="Channel to test"><option value="webhook">Webhook</option><option value="slack">Slack</option><option value="telegram">Telegram</option><option value="email">Email</option></select>
+        <button type="button" id="test-send">Send test</button>
+        <span class="spacer"></span>
+        <button type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
   <script src="app.js"></script>
+  <script src="features.js"></script>
 </body>
 </html>

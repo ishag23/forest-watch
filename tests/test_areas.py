@@ -6,7 +6,7 @@ import pytest
 import requests
 
 from forestwatch import canopy, catalog, raster
-from forestwatch.areas import AreaManager, Busy, pick_season, square_bbox
+from forestwatch.areas import MAX_WAITING, AreaManager, Busy, pick_season, square_bbox
 from forestwatch.config import Thresholds
 from forestwatch.geocode import GeocodeError, Geocoder
 
@@ -80,6 +80,8 @@ def test_same_spot_is_reused_and_names_stay_unique(tmp_path):
     assert manager.add("Other name", 10.001, 20.001) == first
     assert manager.add("Forest", 11.0, 20.0) == "forest-2"
     assert manager.add("वन", 12.0, 20.0) == "area-12-000-20-000"
+    for n in range(MAX_WAITING - 3):
+        manager.add(f"More {n}", 20.0 + n, 20.0)
     with pytest.raises(Busy):
         manager.add("Too many", 13.0, 20.0)
 

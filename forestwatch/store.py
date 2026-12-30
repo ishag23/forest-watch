@@ -9,6 +9,25 @@ from pathlib import Path
 import numpy as np
 
 ID_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
+# What people and alerts depend on; rebuilding the imagery must never lose these.
+KEEP = ("area.json", "registry.json", "registry.npz", "reviews.json", "photos", "context.json",
+        "accuracy.json", "reference.npz")
+
+
+def read_json(path, default):
+    try:
+        return json.loads(Path(path).read_text())
+    except FileNotFoundError:
+        return default
+
+
+def write_json(path, value):
+    """Replace a file in one step, so a crash never leaves half of it."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(value, indent=1))
+    os.replace(tmp, path)
 
 
 def slug(name):
@@ -62,5 +81,20 @@ class Store:
             return {k: z[k] for k in z.files}
 
     def reset(self):
-        if self.root.exists():
-            shutil.rmtree(self.root)
+        """Drop imagery and results. Reviews, photos and patch ids stay."""
+        if not self.root.exists():
+            return
+        for path in self.root.iterdir():
+            if path.name in KEEP:
+                continue
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+
+    def replace_results(self, staged):
+        """Swap in results built elsewhere, keeping this folder's reviews and photos."""
+        self.reset()
+        self.root.mkdir(parents=True, exist_ok=True)
+        for path in Path(staged).iterdir():
+            if path.name in ("area.json", "reviews.json", "photos", "accuracy.json", "reference.npz"):
+                continue
+            os.replace(path, self.root / path.name)
+        shutil.rmtree(staged)

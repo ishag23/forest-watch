@@ -1,13 +1,16 @@
 /* Forest Watch map: reads /api and stays current through server-sent events. */
 const $ = (id) => document.getElementById(id);
 const EMPTY = { type: "FeatureCollection", features: [] };
-const STATUS_COLOR = ["match", ["get", "status"], "new", "#dc3c3d", "#fbb315"];
+const STATUS_COLOR = ["case",
+  ["==", ["get", "verdict"], "false_positive"], "#8a8a8a",
+  ["==", ["get", "verdict"], "verified"], "#b45cf0",
+  ["==", ["get", "status"], "new"], "#dc3c3d", "#fbb315"];
 const TREE_COLOR = ["match", ["get", "s"], 0, "#1d6332", 1, "#27783d", "#339049"];
 const EXAGGERATION = 1.8;
 // Past this zoom a 10 m image is only a blur: swap to a sharper photo and clear the view.
 const CLOSE_ZOOM = 14.3;
 
-const state = { areas: [], area: null, obs: [], index: 0, showBefore: false, seen: null,
+const state = { areas: [], area: null, obs: [], index: 0, showBefore: false, seen: null, features: [],
   timer: null, orbit: null, images: {}, builds: {}, watcher: null, started: {} };
 
 let built = null; // the map, once its constructor has returned
@@ -69,13 +72,48 @@ function banner(message) {
 }
 
 async function getJSON(url, options) {
-  const response = await fetch(url, options);
+  let response = await fetch(url, options);
+  if (response.status === 401) { // this server wants an API key
+    const key = window.prompt("Enter your Forest Watch API key");
+    if (key) {
+      saveKey(key);
+      response = await fetch(url, options);
+    }
+  }
   if (!response.ok) {
     const detail = await response.json().then((body) => body.detail).catch(() => null);
     throw new Error(typeof detail === "string" ? detail : `${url} returned ${response.status}`);
   }
-  return response.json();
+  return response.status === 204 ? null : response.json();
 }
+
+const saveKey = (key) => {
+  const secure = location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `fw_key=${encodeURIComponent(key.trim())}; SameSite=Strict; path=/; max-age=${key ? 2592000 : 0}${secure}`;
+};
+
+/** On a public server, hide what only the owner can do. The server enforces it as well. */
+async function applyAccess() {
+  const { public: open, owner } = await getJSON("/api/access");
+  document.body.classList.toggle("visitor", !owner);
+  $("sign-in").hidden = !open;
+  $("sign-in").textContent = owner ? "Sign out" : "Owner";
+  return owner;
+}
+$("sign-in").onclick = async () => {
+  const visitor = document.body.classList.contains("visitor");
+  const key = visitor ? window.prompt("Owner key") : "";
+  if (key === null) return;
+  try {
+    saveKey(key);
+    const owner = await applyAccess();
+    if (visitor && !owner) saveKey("");
+    banner(visitor && !owner ? "That key is not valid." : "");
+    closePatch(); // it was drawn for the other role
+  } catch (error) {
+    banner(error.message);
+  }
+};
 
 const currentArea = () => state.areas.find((a) => a.id === state.area);
 const layerUrl = (obs, name) => `/api/areas/${state.area}/observations/${obs.id}/${name}`;
@@ -115,24 +153,12 @@ function ensureLayers(obs) {
     paint: { "fill-extrusion-color": TREE_COLOR, "fill-extrusion-height": ["get", "h"],
       "fill-extrusion-opacity": 0.92 } });
 
-  map.on("click", "cleared-fill", (event) => showPopup(event.features[0].properties, event.lngLat));
-  map.on("mouseenter", "cleared-fill", () => { map.getCanvas().style.cursor = "pointer"; });
-  map.on("mouseleave", "cleared-fill", () => { map.getCanvas().style.cursor = ""; });
 }
 
-let popup;
-function showPopup(p, lngLat) {
-  popup?.remove();
-  const box = document.createElement("div");
-  const lines = [`${p.status === "new" ? "New, unconfirmed" : "Confirmed"} clearing`,
-    `${p.area_ha} ha`, `Earliest part seen ${niceDate(p.first_seen)}`];
-  for (const line of lines) {
-    const row = document.createElement("div");
-    row.textContent = line;
-    box.append(row);
-  }
-  popup = new maplibregl.Popup().setLngLat(lngLat).setDOMContent(box).addTo(map);
-}
+// Bound once: they keep working when the layer is removed and added again.
+map.on("click", "cleared-fill", (event) => { if (!drawing()) openPatch(event.features[0].properties.uid); });
+map.on("mouseenter", "cleared-fill", () => { map.getCanvas().style.cursor = "pointer"; });
+map.on("mouseleave", "cleared-fill", () => { map.getCanvas().style.cursor = ""; });
 
 function applyToggles() {
   if (!map.getSource("scene")) return;
@@ -174,6 +200,7 @@ function updateImages() {
   $("before").classList.toggle("on", state.showBefore);
   $("after").classList.toggle("on", !state.showBefore);
   applyToggles();
+  updateCompare();
 }
 
 /* ---------- side panel ---------- */
@@ -181,7 +208,6 @@ function updateImages() {
 let request = 0;
 async function show(index) {
   const mine = ++request;
-  popup?.remove();
   state.index = index;
   const obs = state.obs[index];
   const previous = state.obs[index - 1];
@@ -197,30 +223,39 @@ async function show(index) {
   $("s-cleared").textContent = `${obs.cleared_km2} km²`;
   const change = previous ? obs.cleared_km2 - previous.cleared_km2 : 0;
   $("d-cleared").textContent = previous ? `${change >= 0 ? "+" : ""}${change.toFixed(2)} km² since ${niceDate(previous.id)}` : "Baseline";
-  $("s-new").textContent = obs.new_patches;
-  $("d-new").textContent = `${obs.new_km2} km² · ${obs.patches} patches in total`;
-
   for (const [id, item] of [["before", state.obs[0]], ["after", obs]]) {
     $(id).querySelector("img").src = layerUrl(item, "truecolor.png");
     $(id).querySelector("span").textContent = niceDate(item.id);
   }
-  $("x-geojson").href = `/api/areas/${state.area}/export/${obs.id}.geojson`;
-  $("x-csv").href = `/api/areas/${state.area}/export/${obs.id}.csv`;
+  setExports(obs);
+  renderStale();
   [...$("trend").children].forEach((bar, i) => bar.classList.toggle("on", i === index));
   updateImages();
 
   try {
     const data = await getJSON(layerUrl(obs, "cleared.geojson"));
     if (mine !== request) return; // the slider moved on
+    state.features = data.features;
     map.getSource("cleared").setData(data);
-    renderAlerts(data.features);
+    renderAlerts();
+    showRadar(obs);
+    writeLink();
   } catch (error) {
     banner(error.message);
   }
 }
 
-function renderAlerts(features) {
-  const ordered = [...features].sort((a, b) =>
+function renderAlerts() {
+  const filter = $("filter").value;
+  const wanted = state.features.filter(({ properties: p }) => filter === "all"
+    || (filter === "open" && ["unreviewed", "needs_visit"].includes(p.verdict))
+    || p.verdict === filter);
+  const falseAlarms = state.features.filter((f) => f.properties.verdict === "false_positive").length;
+  $("s-new").textContent = state.features.filter(({ properties: p }) =>
+    p.status === "new" && p.verdict !== "false_positive").length;
+  $("d-new").textContent = `${state.features.length} patches in total`
+    + (falseAlarms ? ` · ${falseAlarms} marked false alarm` : "");
+  const ordered = [...wanted].sort((a, b) =>
     (a.properties.status !== "new") - (b.properties.status !== "new") || b.properties.area_ha - a.properties.area_ha);
   const items = ordered.slice(0, 40).map(({ properties: p }) => {
     const item = document.createElement("li");
@@ -228,16 +263,16 @@ function renderAlerts(features) {
     button.type = "button";
     const left = document.createElement("span");
     const mark = document.createElement("i");
-    mark.className = p.status;
-    left.append(mark, `${p.status === "new" ? "New" : "Confirmed"} · ${p.area_ha} ha`);
+    mark.className = ["verified", "false_positive"].includes(p.verdict) ? p.verdict : p.status;
+    left.append(mark, `#${p.uid} · ${p.area_ha} ha${p.verdict === "unreviewed" ? "" : ` · ${VERDICT_NAMES[p.verdict]}`}`);
     const right = document.createElement("span");
     right.className = "muted";
-    right.textContent = p.first_seen.slice(0, 4);
+    right.textContent = `${p.confidence == null ? "" : `score ${p.confidence} · `}${(p.first_detected || p.first_seen).slice(0, 7)}`;
     button.append(left, right);
     button.onclick = () => {
       stopOrbit();
       map.flyTo({ center: [p.lon, p.lat], zoom: 14, pitch: 65 });
-      showPopup(p, [p.lon, p.lat]);
+      openPatch(p.uid);
     };
     item.append(button);
     return item;
@@ -245,7 +280,7 @@ function renderAlerts(features) {
   if (!items.length) {
     const empty = document.createElement("li");
     empty.className = "muted";
-    empty.textContent = "No cleared patches on this date.";
+    empty.textContent = state.features.length ? "No patches match this filter." : "No cleared patches on this date.";
     items.push(empty);
   }
   $("alerts").replaceChildren(...items);
@@ -254,7 +289,10 @@ function renderAlerts(features) {
 function renderTimeline() {
   $("slider").max = Math.max(state.obs.length - 1, 0);
   const labels = state.obs.map((o) => o.kind === "live" ? niceDate(o.id).replace(/ \d{4}$/, "") : o.id.slice(0, 4));
-  $("ticks").replaceChildren(...labels.map((text) => Object.assign(document.createElement("span"), { textContent: text })));
+  const every = Math.ceil(labels.length / 12); // a monthly history has too many to print
+  $("ticks").replaceChildren(...labels.filter((_, i) => i % every === 0)
+    .map((text) => Object.assign(document.createElement("span"), { textContent: text })));
+  $("trend").classList.toggle("dense", labels.length > 12);
   const max = Math.max(...state.obs.map((o) => o.cleared_km2), 0.01);
   $("trend").replaceChildren(...state.obs.map((o, i) => {
     const button = document.createElement("button");
@@ -273,7 +311,8 @@ function renderTimeline() {
 /** Blank the panel while an area has no results yet. */
 function clearPanel() {
   ++request;
-  popup?.remove();
+  closePatch();
+  state.features = [];
   for (const id of ["s-forest", "s-cleared", "s-new"]) $(id).textContent = "–";
   for (const id of ["when", "d-cleared", "d-new"]) $(id).textContent = "";
   $("note").hidden = true;
@@ -283,7 +322,8 @@ function clearPanel() {
     $(id).querySelector("img").removeAttribute("src");
     $(id).querySelector("span").textContent = "";
   }
-  for (const id of ["x-geojson", "x-csv"]) $(id).removeAttribute("href");
+  setExports(null);
+  renderStale();
   renderTimeline();
   applyToggles();
 }
@@ -347,6 +387,8 @@ async function refresh() {
 async function selectArea(id, fly = true) {
   stopPlay();
   stopOrbit();
+  closePatch();
+  removeLayers(); // a new area needs its own image corners
   state.areas = await getJSON("/api/areas");
   state.area = id;
   state.obs = [];
@@ -357,7 +399,9 @@ async function selectArea(id, fly = true) {
   renderArea();
   clearPanel();
   const area = currentArea();
-  map.getSource("aoi").setData(outline(area.bbox));
+  map.getSource("aoi").setData(areaOutline(area));
+  drawOtherAreas();
+  renderContext();
   if (fly) {
     const [w, s, e, n] = area.bbox;
     map.flyTo({ center: [(w + e) / 2, (s + n) / 2], zoom: 12.2, pitch: 65, bearing: -18, duration: 4500 });
@@ -464,6 +508,9 @@ function connect() {
       try {
         state.areas = await getJSON("/api/areas");
         renderAreaList();
+        drawOtherAreas();
+        fetchAlerts();
+        if (!currentArea()) return selectArea(state.areas[0].id);
         await refresh();
       } catch (error) {
         banner(error.message);
@@ -533,10 +580,14 @@ map.once("style.load", async () => {
     map.addSource("aoi", { type: "geojson", data: EMPTY });
     map.addLayer({ id: "aoi", type: "line", source: "aoi",
       paint: { "line-color": "#ffffff", "line-width": 2, "line-dasharray": [3, 2] } });
+    await applyAccess();
     const areas = await getJSON("/api/areas");
-    const saved = localStorage.getItem("area");
-    await selectArea(areas.some((a) => a.id === saved) ? saved : areas[0].id);
+    const link = readLink();
+    const saved = link.get("area") || localStorage.getItem("area");
+    await selectArea(areas.some((a) => a.id === saved) ? saved : areas[0].id, !link.get("patch"));
+    await openLink(link);
     connect();
+    fetchAlerts();
   } catch (error) {
     banner(error.message);
   }

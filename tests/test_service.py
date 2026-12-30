@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from forestwatch import build, catalog
 from forestwatch.api import create_app, event_stream
-from forestwatch.areas import AreaManager
+from forestwatch.areas import MAX_WAITING, AreaManager
 from forestwatch.config import AOI, Thresholds
 from forestwatch.geocode import GeocodeError
 from forestwatch.store import Store
@@ -120,7 +120,7 @@ def test_api_rejects_unknown_paths(client, url):
 
 def test_exports(client):
     csv = client.get("/api/areas/results/export/2022-12-01.csv")
-    assert csv.text.splitlines()[0] == "id,status,area_ha,first_seen,lat,lon"
+    assert csv.text.splitlines()[0].startswith("area,observation_date,id,uid,status,verdict,cause,confidence")
     assert len(csv.text.splitlines()) == 2 and "attachment" in csv.headers["content-disposition"]
     geo = client.get("/api/areas/results/export/2022-12-01.geojson")
     assert geo.json()["type"] == "FeatureCollection"
@@ -130,7 +130,7 @@ def test_add_area(client):
     reply = client.post("/api/areas", json={"name": "New Place", "lat": 10, "lon": 20})
     assert reply.status_code == 202 and reply.json() == {"id": "new-place"}
     assert client.post("/api/areas", json={"name": "Pole", "lat": 89, "lon": 0}).status_code == 422
-    for n in (30, 40):
+    for n in range(30, 30 + MAX_WAITING - 1):
         client.post("/api/areas", json={"name": f"p{n}", "lat": n, "lon": 20})
     assert client.post("/api/areas", json={"name": "extra", "lat": 50, "lon": 20}).status_code == 429
 

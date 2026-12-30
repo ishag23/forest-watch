@@ -43,11 +43,14 @@ def drop_water(state, water, min_px):
     return remove_small(state & ~water & ~mostly_water, min_px)
 
 
-def patches(state, previous, first_seen, grid):
+def patches(state, previous, first_seen, grid, identify=None, layers=None):
     """GeoJSON features (lon/lat), largest first.
 
     A patch is "new" when most of it was not cleared in the last independent look
     (`previous`), otherwise a second look has agreed and it is "confirmed".
+
+    `identify(labelled, sizes)` gives each patch a lasting id. `layers` are arrays
+    whose mean over each patch is stored as evidence.
     """
     labelled, count = ndimage.label(state, structure=np.ones((3, 3)))
     if not count:
@@ -57,6 +60,9 @@ def patches(state, previous, first_seen, grid):
     seen_before = ndimage.mean(previous.astype(np.float32), labelled, index)
     started = ndimage.minimum(first_seen, labelled, index)
     pixel_ha = abs(grid.transform.a * grid.transform.e) / 10_000
+    uids = identify(labelled, sizes) if identify else None
+    means = {name: ndimage.mean(np.nan_to_num(values.astype(np.float32)), labelled, index)
+             for name, values in (layers or {}).items()}
 
     outlines = {}
     for geom, value in shapes(labelled.astype(np.int32), mask=state, connectivity=8,
@@ -77,6 +83,8 @@ def patches(state, previous, first_seen, grid):
             "status": "new" if seen_before[i - 1] < 0.5 else "confirmed",
             "first_seen": int(started[i - 1]),
             "lon": centre[0], "lat": centre[1],
+            **{name: round(float(values[i - 1]), 3) for name, values in means.items()},
+            **({"uid": uids[i - 1]} if uids else {}),
         }})
     features.sort(key=lambda f: -f["properties"]["area_ha"])
     for n, feature in enumerate(features, 1):

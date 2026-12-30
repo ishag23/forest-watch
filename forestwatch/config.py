@@ -1,9 +1,10 @@
 """Settings. Change AOI to watch another place, then run scripts/build.py again."""
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = ROOT / "data"
+DATA_DIR = Path(os.environ.get("FW_DATA_DIR") or ROOT / "data")
 CACHE_DIR = DATA_DIR / "cache"
 RESULTS_DIR = DATA_DIR / "results"
 MODEL_PATH = ROOT / "models" / "forest_unet.pt"
@@ -26,6 +27,7 @@ SEASON_START = (11, 1)
 SEASON_END = (12, 31)
 BASELINE_YEAR = 2021  # matches the WorldCover 2021 labels
 EPOCH_YEARS = (2022, 2023, 2024, 2025, 2026)
+BASELINE_CHOICES = range(2018, 2026)  # Sentinel-2 L2A is patchy before 2018
 
 def _box(lon, lat, size=0.1):
     """About 10 km square with its south-west corner at (lon, lat)."""
@@ -73,6 +75,9 @@ class Thresholds:
     composite_dates: int = 5    # clear dates merged per season
     live_window_days: int = 30
     live_dates: int = 3         # clear dates merged per live observation
+    catchup_per_check: int = 12  # missed passes processed in one check, oldest first
+    radar_drop_db: float = 1.5  # fall in radar backscatter that supports an optical flag
+    radar_only_db: float = 3.0  # stricter, where cloud leaves radar as the only witness
 
 
 THRESHOLDS = Thresholds()

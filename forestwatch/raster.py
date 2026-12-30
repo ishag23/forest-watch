@@ -81,12 +81,13 @@ def read_date(scenes, grid, pool):
 
 def composite(images, valids):
     """Per-pixel median of the clear observations."""
-    stack = np.stack([np.where(v[None], img, np.nan) for img, v in zip(images, valids)])
+    merged = np.zeros_like(images[0], dtype=np.float32)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # all-cloud pixels
-        median = np.nanmedian(stack, axis=0)
-    valid = np.logical_or.reduce(valids)
-    return np.nan_to_num(median).astype(np.float32), valid
+        for band in range(len(merged)):  # one at a time: all together needs several times the memory
+            stack = np.stack([np.where(v, img[band], np.nan) for img, v in zip(images, valids)])
+            merged[band] = np.nan_to_num(np.nanmedian(stack, axis=0))
+    return merged, np.logical_or.reduce(valids)
 
 
 def load_composite(dates, grid, workers=8):
