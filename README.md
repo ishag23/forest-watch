@@ -92,6 +92,10 @@ A pixel counts as cleared when the model saw forest in Nov-Dec 2021, sees none n
 - Outside Nov-Dec, seasonal leaf fall can raise false alarms; the map says so. This matters most with monthly history and live passes.
 - A monthly history of a large region takes a long time: about 12 downloads per year.
 
+## Put it online
+
+[docs/DEPLOY.md](docs/DEPLOY.md) sets up a free public demo on AWS with one command.
+
 ## Tests
 
 ```bash

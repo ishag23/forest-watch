@@ -7,14 +7,15 @@ If AWS asks for a card, use the [Cloudflare tunnel](DEPLOY-CLOUDFLARE.md) from y
 
 ## What it costs
 
-Nothing, while the free plan lasts: 6 months, or until the credits run out. AWS then suspends the
-account, and erases it 90 days later. You are not charged unless you move to a paid plan.
+Nothing, while the free plan lasts: 6 months, or until the credits run out. This server uses about
+US$22 of credits a month in Mumbai (December 2026), so US$100 lasts about 4½ months. AWS then
+suspends the account, and erases it 90 days later. You are not charged unless you move to a paid plan.
 Watch the credits under **Billing and Cost Management → Credits**.
 
 ## 1. Create the server (once)
 
-In the AWS console, choose the region **US West (Oregon)**, where the satellite images are stored.
-Then EC2 → **Launch instance**:
+In the AWS console, use the region your account opens in. New accounts can be limited to one (ours
+is Mumbai, `ap-south-1`). Then EC2 → **Launch instance**:
 
 | Setting | Value |
 |---|---|
@@ -38,6 +39,8 @@ The same command does both. Run it from the project folder on your Mac:
 ```bash
 ./deploy/deploy.sh ~/.ssh/forestwatch.pem SERVER_IP NAME.duckdns.org
 ```
+
+A 10 km area took about 3½ minutes to build in Mumbai, with a peak of 710 MB.
 
 The first run also copies your analysed areas, and prints the **owner key** once. Save it, then
 press **Owner** on the page and paste it in. Later runs never touch the server's areas or reviews.
